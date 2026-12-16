@@ -1,0 +1,21 @@
+# Node / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env
+.env.local
+
+# Python / Django
+__pycache__/
+*.py[cod]
+*.sqlite3
+.venv/
+venv/
+staticfiles/
+
+# Logs & OS
+logs/
+*.log
+.DS_Store
+Thumbs.db
