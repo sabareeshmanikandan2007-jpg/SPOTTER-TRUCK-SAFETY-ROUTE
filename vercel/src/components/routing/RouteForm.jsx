@@ -6,18 +6,20 @@ import {
   Compass,
   Flag,
   Loader2,
+  LocateFixed,
   MapPin,
   Radar,
   Scale,
   Sparkles,
 } from 'lucide-react'
-import { FREIGHT_LOCATIONS } from '../../data/mockLocations'
+import { FREIGHT_LOCATIONS, findLocationByName } from '../../data/mockLocations'
 import { getLoadWeightProfile } from '../../utils/riskUtils'
+import { isWithinCityRadius, requestBrowserLocation } from '../../utils/geolocation'
 
 const PRESET_CORRIDORS = [
+  { label: 'Coimbatore → Bengaluru', origin: 'Coimbatore, TN', destination: 'Bengaluru, KA', weight: 42000 },
   { label: 'Chicago → Denver', origin: 'Chicago, IL', destination: 'Denver, CO', weight: 42000 },
   { label: 'Seattle → Salt Lake City', origin: 'Seattle, WA', destination: 'Salt Lake City, UT', weight: 36500 },
-  { label: 'Detroit → Buffalo', origin: 'Detroit, MI', destination: 'Buffalo, NY', weight: 19500 },
   { label: 'Dallas → Atlanta', origin: 'Dallas, TX', destination: 'Atlanta, GA', weight: 48000 },
 ]
 
@@ -30,6 +32,8 @@ function LocationAutocomplete({
   icon: Icon,
   iconColor,
   error,
+  rightAction,
+  helperNote,
 }) {
   const [open, setOpen] = useState(false)
   const wrapperRef = useRef(null)
@@ -47,10 +51,12 @@ function LocationAutocomplete({
   const filtered = FREIGHT_LOCATIONS.filter((loc) => {
     const q = value.trim().toLowerCase()
     if (!q) return true
+    const aliases = (loc.aliases || []).join(' ').toLowerCase()
     return (
       loc.name.toLowerCase().includes(q) ||
       loc.hub.toLowerCase().includes(q) ||
-      loc.highway.toLowerCase().includes(q)
+      loc.highway.toLowerCase().includes(q) ||
+      aliases.includes(q)
     )
   }).slice(0, 6)
 
@@ -80,8 +86,13 @@ function LocationAutocomplete({
           autoComplete="off"
           className="w-full text-sm font-medium text-[#172B4D] placeholder:text-slate-400 bg-transparent outline-none"
         />
+        {rightAction}
       </div>
-      {error && <p className="mt-1 text-[11px] font-medium text-red-600">{error}</p>}
+      {error ? (
+        <p className="mt-1 text-[11px] font-medium text-red-600">{error}</p>
+      ) : helperNote ? (
+        <p className="mt-1 text-[11px] font-medium text-[#0D9488]">{helperNote}</p>
+      ) : null}
 
       {open && (
         <div className="absolute left-0 right-0 mt-1.5 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-40 max-h-60 overflow-y-auto">
@@ -118,9 +129,12 @@ function LocationAutocomplete({
 
 export default function RouteForm({ initialValues, onSubmit, isLoading }) {
   const [origin, setOrigin] = useState(initialValues?.origin || 'Chicago, IL')
+  const [originCoords, setOriginCoords] = useState(null)
+  const [locatingGps, setLocatingGps] = useState(false)
+  const [gpsStatusNote, setGpsStatusNote] = useState('')
   const [destination, setDestination] = useState(initialValues?.destination || 'Denver, CO')
   const [departureDate, setDepartureDate] = useState(
-    initialValues?.departureDate || '2026-12-16'
+    initialValues?.departureDate || '2026-12-18'
   )
   const [departureTime, setDepartureTime] = useState(initialValues?.departureTime || '08:30')
   const [loadWeight, setLoadWeight] = useState(String(initialValues?.loadWeight || 42000))
@@ -134,6 +148,8 @@ export default function RouteForm({ initialValues, onSubmit, isLoading }) {
   const handleSwap = () => {
     setOrigin(destination)
     setDestination(origin)
+    setOriginCoords(null)
+    setGpsStatusNote('')
     setErrors((prev) => ({ ...prev, origin: undefined, destination: undefined }))
   }
 
@@ -141,7 +157,24 @@ export default function RouteForm({ initialValues, onSubmit, isLoading }) {
     setOrigin(preset.origin)
     setDestination(preset.destination)
     setLoadWeight(String(preset.weight))
+    setOriginCoords(null)
+    setGpsStatusNote('')
     setErrors({})
+  }
+
+  const handleUseCurrentGps = async () => {
+    setLocatingGps(true)
+    setErrors((p) => ({ ...p, origin: undefined }))
+    try {
+      const gps = await requestBrowserLocation()
+      setOrigin(gps.label)
+      setOriginCoords(gps.coords)
+      setGpsStatusNote(`Live GPS locked (${gps.coords[0]}, ${gps.coords[1]})`)
+    } catch {
+      setGpsStatusNote('Location access denied or unavailable — using typed city.')
+    } finally {
+      setLocatingGps(false)
+    }
   }
 
   const validate = () => {
@@ -167,11 +200,43 @@ export default function RouteForm({ initialValues, onSubmit, isLoading }) {
     return Object.keys(nextErrors).length === 0
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     if (!validate()) return
+
+    let finalOrigin = origin.trim()
+    let finalOriginCoords = originCoords
+
+    // Ask browser location permission if not yet pinned by GPS; if user is inside the selected city, start from exact GPS coords
+    if (!finalOriginCoords && typeof navigator !== 'undefined' && navigator.geolocation) {
+      setLocatingGps(true)
+      try {
+        const gps = await requestBrowserLocation()
+        const matchedCity = findLocationByName(finalOrigin)
+        const cityMatchesText =
+          gps.city &&
+          finalOrigin.toLowerCase().includes(gps.city.toLowerCase().split(' ')[0])
+
+        if (
+          (matchedCity && isWithinCityRadius(gps.coords, [matchedCity.lat, matchedCity.lng], 65)) ||
+          cityMatchesText
+        ) {
+          finalOrigin = gps.label
+          finalOriginCoords = gps.coords
+          setOrigin(gps.label)
+          setOriginCoords(gps.coords)
+          setGpsStatusNote(`Started from your exact GPS (${gps.coords[0]}, ${gps.coords[1]})`)
+        }
+      } catch {
+        // Proceed smoothly with typed city center if location permission is denied
+      } finally {
+        setLocatingGps(false)
+      }
+    }
+
     onSubmit({
-      origin: origin.trim(),
+      origin: finalOrigin,
+      ...(finalOriginCoords ? { originCoords: finalOriginCoords } : {}),
       destination: destination.trim(),
       departureDate,
       departureTime,
@@ -219,12 +284,31 @@ export default function RouteForm({ initialValues, onSubmit, isLoading }) {
           value={origin}
           onChange={(val) => {
             setOrigin(val)
+            setOriginCoords(null)
+            setGpsStatusNote('')
             setErrors((p) => ({ ...p, origin: undefined }))
           }}
           placeholder="Search city or freight terminal..."
           icon={MapPin}
           iconColor="text-emerald-600"
           error={errors.origin}
+          helperNote={gpsStatusNote}
+          rightAction={
+            <button
+              type="button"
+              onClick={handleUseCurrentGps}
+              disabled={locatingGps}
+              title="Use my current GPS location"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-[#14B8A6]/15 px-2.5 py-1 text-[11px] font-semibold text-[#102A43] hover:text-[#0D9488] shrink-0 cursor-pointer"
+            >
+              {locatingGps ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#14B8A6]" />
+              ) : (
+                <LocateFixed className="h-3.5 w-3.5 text-[#14B8A6]" />
+              )}
+              <span className="hidden sm:inline">My GPS</span>
+            </button>
+          }
         />
 
         <div className="flex justify-center lg:pt-6">
@@ -382,13 +466,13 @@ export default function RouteForm({ initialValues, onSubmit, isLoading }) {
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || locatingGps}
           className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#102A43] hover:bg-[#163A5F] disabled:opacity-70 text-white font-semibold text-sm px-7 py-3.5 shadow-sm hover:shadow-md transition-all cursor-pointer"
         >
-          {isLoading ? (
+          {isLoading || locatingGps ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin text-[#14B8A6]" />
-              Analyzing Weather Corridors...
+              {locatingGps ? 'Checking Location Access...' : 'Analyzing Weather Corridors...'}
             </>
           ) : (
             <>

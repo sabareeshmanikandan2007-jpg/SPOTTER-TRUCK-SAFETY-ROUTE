@@ -1,7 +1,7 @@
 import { CheckCircle2, Clock, MapPin, Navigation, ShieldCheck } from 'lucide-react'
 import RiskBadge from '../common/RiskBadge'
 
-export default function RouteCard({ route, isSelected, onSelect }) {
+export default function RouteCard({ route, isSelected, onSelect, onStartDriving }) {
   const total = route.distanceMiles || 1
   const lowPct = (route.lowMiles / total) * 100
   const modPct = (route.moderateMiles / total) * 100
@@ -19,13 +19,12 @@ export default function RouteCard({ route, isSelected, onSelect }) {
           onSelect(route.id)
         }
       }}
-      className={`rounded-2xl bg-white p-5 transition-all cursor-pointer flex flex-col justify-between ${
-        isSelected
-          ? 'border-2 border-[#14B8A6] ring-4 ring-[#14B8A6]/10 shadow-md'
-          : route.recommended
+      className={`rounded-2xl bg-white p-5 transition-all cursor-pointer flex flex-col justify-between ${isSelected
+        ? 'border-2 border-[#14B8A6] ring-4 ring-[#14B8A6]/10 shadow-md'
+        : route.recommended
           ? 'border border-[#14B8A6]/50 shadow-sm hover:shadow-md'
           : 'border border-slate-200/90 shadow-xs hover:border-slate-300 hover:shadow-sm'
-      }`}
+        }`}
     >
       <div>
         {/* Card Header */}
@@ -128,26 +127,41 @@ export default function RouteCard({ route, isSelected, onSelect }) {
         </div>
       </div>
 
-      {/* Footer Status & Selection */}
-      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-          <MapPin className="h-3.5 w-3.5 text-slate-400" />
-          {route.checkpointCount} checkpoints
-        </span>
+      {/* Footer Status & Start Driving Action */}
+      <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+            <MapPin className="h-3.5 w-3.5 text-slate-400" />
+            {route.checkpointCount} pts
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+              isSelected ? 'text-[#0D9488]' : 'text-slate-400'
+            }`}
+          >
+            {isSelected ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#14B8A6]" /> Active
+              </>
+            ) : (
+              'Click to view'
+            )}
+          </span>
+        </div>
 
-        <span
-          className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-            isSelected ? 'text-[#0D9488]' : 'text-slate-500'
-          }`}
-        >
-          {isSelected ? (
-            <>
-              <CheckCircle2 className="h-3.5 w-3.5 text-[#14B8A6]" /> Selected on Map
-            </>
-          ) : (
-            route.statusText
-          )}
-        </span>
+        {onStartDriving && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onStartDriving(route.id)
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3.5 py-1.5 shadow-2xs transition-colors cursor-pointer"
+          >
+            <Navigation className="h-3 w-3" />
+            Start Driving
+          </button>
+        )}
       </div>
     </div>
   )

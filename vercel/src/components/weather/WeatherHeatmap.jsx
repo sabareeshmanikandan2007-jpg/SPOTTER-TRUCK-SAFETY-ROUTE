@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import L from 'leaflet'
 import {
   Circle,
@@ -11,7 +11,13 @@ import {
   ZoomControl,
   useMap,
 } from 'react-leaflet'
+import { Layers, Play, Square } from 'lucide-react'
 import { getRiskMeta } from '../../utils/riskUtils'
+import { useRouteSimulation } from '../../hooks/useRouteSimulation'
+import {
+  SimulationHudOverlays,
+  SimulationMapLayer,
+} from '../routing/SimulationOverlays'
 
 function createTerminalPin(label, color) {
   return L.divIcon({
@@ -40,11 +46,14 @@ export default function WeatherHeatmap({
 }) {
   const originIcon = useMemo(() => createTerminalPin('O', '#102A43'), [])
   const destIcon = useMemo(() => createTerminalPin('D', '#14B8A6'), [])
+  const [showHeatOverlay, setShowHeatOverlay] = useState(true)
 
   const activeRoute =
     analysis.routes.find((r) => r.id === selectedRouteId) ||
-    analysis.routes.find((r) => r.id === analysis.recommendedRouteId) ||
+    analysis.routes.find((r) => r.recommended) ||
     analysis.routes[0]
+
+  const sim = useRouteSimulation(activeRoute)
 
   const center = useMemo(() => {
     const [oLat, oLng] = analysis.query.originCoords
@@ -52,9 +61,14 @@ export default function WeatherHeatmap({
     return [(oLat + dLat) / 2, (oLng + dLng) / 2]
   }, [analysis.query.originCoords, analysis.query.destinationCoords])
 
+  const handleRoutePick = (routeId) => {
+    sim.stopSimulation()
+    onSelectRoute?.(routeId)
+  }
+
   return (
     <div className="rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden">
-      <div className="px-5 py-3.5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="px-5 py-3.5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-[#102A43]">
             Corridor Weather Intensity Heatmap — {activeRoute.title}
@@ -64,7 +78,7 @@ export default function WeatherHeatmap({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {onSelectRoute && (
             <div className="flex flex-wrap items-center gap-1.5">
               {analysis.routes.map((r) => {
@@ -73,7 +87,7 @@ export default function WeatherHeatmap({
                   <button
                     key={r.id}
                     type="button"
-                    onClick={() => onSelectRoute(r.id)}
+                    onClick={() => handleRoutePick(r.id)}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
                       active
                         ? 'bg-[#102A43] text-white border-[#102A43]'
@@ -91,6 +105,29 @@ export default function WeatherHeatmap({
             </div>
           )}
 
+          {/* Start / Stop Simulation Button (Image 1 + Image 2 integration) */}
+          <button
+            type="button"
+            onClick={() => (sim.isActive ? sim.stopSimulation() : sim.startSimulation())}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-all cursor-pointer ${
+              sim.isActive
+                ? 'bg-red-600 hover:bg-red-700 text-white'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+            }`}
+          >
+            {sim.isActive ? (
+              <>
+                <Square className="h-3 w-3 fill-current" />
+                Stop Simulation
+              </>
+            ) : (
+              <>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Start Simulation
+              </>
+            )}
+          </button>
+
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             {['Low', 'Moderate', 'High', 'Severe', 'No Travel'].map((lvl) => {
               const meta = getRiskMeta(lvl)
@@ -105,7 +142,7 @@ export default function WeatherHeatmap({
         </div>
       </div>
 
-      <div className="h-[440px] sm:h-[490px] w-full relative">
+      <div className="h-[460px] sm:h-[520px] w-full relative">
         <MapContainer center={center} zoom={5} zoomControl={false} className="h-full w-full">
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -133,76 +170,90 @@ export default function WeatherHeatmap({
                 eventHandlers={
                   onSelectRoute
                     ? {
-                        click: () => onSelectRoute(route.id),
+                        click: () => handleRoutePick(route.id),
                       }
                     : undefined
                 }
               />
             ))}
 
+          {/* Active route base path when heat layer is toggled off */}
+          {!showHeatOverlay && (
+            <Polyline
+              positions={activeRoute.polyline}
+              pathOptions={{
+                color: '#166534',
+                weight: 6,
+                opacity: 0.92,
+              }}
+            />
+          )}
+
           {/* Soft heat corridor aura for selected route */}
-          {snapshot.segments.map((seg) => {
-            const meta = getRiskMeta(seg.riskLevel)
-            return (
-              <Circle
-                key={`${seg.id}-aura`}
-                center={seg.midpoint}
-                radius={32000 + seg.intensity * 26000}
-                pathOptions={{
-                  color: 'transparent',
-                  fillColor: meta.color,
-                  fillOpacity: 0.22,
-                }}
-              />
-            )
-          })}
+          {showHeatOverlay &&
+            snapshot.segments.map((seg) => {
+              const meta = getRiskMeta(seg.riskLevel)
+              return (
+                <Circle
+                  key={`${seg.id}-aura`}
+                  center={seg.midpoint}
+                  radius={32000 + seg.intensity * 26000}
+                  pathOptions={{
+                    color: 'transparent',
+                    fillColor: meta.color,
+                    fillOpacity: 0.22,
+                  }}
+                />
+              )
+            })}
 
           {/* Colored corridor polyline segments for selected route */}
-          {snapshot.segments.map((seg) => {
-            const meta = getRiskMeta(seg.riskLevel)
-            return (
-              <Polyline
-                key={seg.id}
-                positions={seg.positions}
-                pathOptions={{
-                  color: meta.color,
-                  weight: 7,
-                  opacity: 0.94,
-                }}
-              >
-                <Popup>
-                  <div className="p-3 text-xs space-y-1.5">
-                    <p className="font-bold text-[#102A43]">
-                      {activeRoute.code} • Milepost ~{seg.mileMarker}
-                    </p>
-                    <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-lg p-2">
-                      <div>
-                        <p className="text-[10px] text-slate-400">Wind</p>
-                        <p className="font-bold text-[#102A43]">{seg.windSpeed} mph</p>
+          {showHeatOverlay &&
+            snapshot.segments.map((seg) => {
+              const meta = getRiskMeta(seg.riskLevel)
+              return (
+                <Polyline
+                  key={seg.id}
+                  positions={seg.positions}
+                  pathOptions={{
+                    color: meta.color,
+                    weight: 7,
+                    opacity: 0.94,
+                  }}
+                >
+                  <Popup>
+                    <div className="p-3 text-xs space-y-1.5">
+                      <p className="font-bold text-[#102A43]">
+                        {activeRoute.code} • Milepost ~{seg.mileMarker}
+                      </p>
+                      <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-lg p-2">
+                        <div>
+                          <p className="text-[10px] text-slate-400">Wind</p>
+                          <p className="font-bold text-[#102A43]">{seg.windSpeed} mph</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-slate-400">Rain</p>
+                          <p className="font-bold text-[#102A43]">{seg.rainfall} in/h</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-slate-400">Snow</p>
+                          <p className="font-bold text-[#102A43]">{seg.snowfall} in/hr</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-[10px] text-slate-400">Rain</p>
-                        <p className="font-bold text-[#102A43]">{seg.rainfall} in/h</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-slate-400">Snow</p>
-                        <p className="font-bold text-[#102A43]">{seg.snowfall} in/h</p>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-slate-500">Hazard Level</span>
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[11px] font-bold text-white"
+                          style={{ backgroundColor: meta.color }}
+                        >
+                          {meta.label}
+                        </span>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-slate-500">Hazard Level</span>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[11px] font-bold text-white"
-                        style={{ backgroundColor: meta.color }}
-                      >
-                        {meta.label}
-                      </span>
-                    </div>
-                  </div>
-                </Popup>
-              </Polyline>
-            )
-          })}
+                  </Popup>
+                </Polyline>
+              )
+            })}
 
           {/* Interactive segment center markers */}
           {snapshot.segments
@@ -229,7 +280,7 @@ export default function WeatherHeatmap({
                       <p className="text-slate-600">
                         Wind: <strong>{seg.windSpeed} mph</strong> • Rain:{' '}
                         <strong>{seg.rainfall} in/h</strong> • Snow:{' '}
-                        <strong>{seg.snowfall} in/h</strong>
+                        <strong>{seg.snowfall} in/hr</strong>
                       </p>
                       <p className="font-semibold" style={{ color: meta.color }}>
                         {meta.label}
@@ -242,7 +293,23 @@ export default function WeatherHeatmap({
 
           <Marker position={analysis.query.originCoords} icon={originIcon} />
           <Marker position={analysis.query.destinationCoords} icon={destIcon} />
+
+          {/* Moving Simulation Truck Layer */}
+          <SimulationMapLayer sim={sim} />
         </MapContainer>
+
+        {/* Simulation Top Banner + Bottom HUD Pill */}
+        <SimulationHudOverlays sim={sim} activeRoute={activeRoute} />
+
+        {/* Bottom-left Layers toggle */}
+        <button
+          type="button"
+          onClick={() => setShowHeatOverlay((v) => !v)}
+          className="absolute bottom-4 left-4 z-[400] inline-flex items-center gap-1.5 rounded-xl bg-white/95 hover:bg-white border border-slate-200 px-3 py-2 text-xs font-semibold text-[#102A43] shadow-md cursor-pointer"
+        >
+          <Layers className="h-4 w-4 text-[#14B8A6]" />
+          {showHeatOverlay ? 'Layers: Weather' : 'Layers: Route'}
+        </button>
       </div>
     </div>
   )

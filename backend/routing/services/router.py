@@ -49,7 +49,7 @@ def _parse_osrm_route(osrm_route: dict, default_name: str) -> dict:
     # OSRM GeoJSON returns [lng, lat]; Leaflet expects [lat, lng]
     raw_coords = osrm_route.get("geometry", {}).get("coordinates") or []
     lat_lng_coords = [[round(pt[1], 5), round(pt[0], 5)] for pt in raw_coords]
-    polyline = _downsample_coords(lat_lng_coords, max_points=160)
+    polyline = _downsample_coords(lat_lng_coords, max_points=320)
     distance_miles = max(1, round(float(osrm_route.get("distance", 0)) / 1609.344))
     # Commercial truck cruise adjustment (+8% over passenger car OSRM ETA)
     estimated_hours = round((float(osrm_route.get("duration", 0)) / 3600.0) * 1.08, 2)
@@ -68,7 +68,7 @@ def _query_osrm(waypoints: list, alternatives: int = 3) -> list:
         resp = requests.get(
             f"{OSRM_BASE_URL}/{coord_str}",
             params={
-                "alternatives": "true" if alternatives > 1 else "false",
+                "alternatives": str(alternatives) if alternatives > 1 else "false",
                 "overview": "full",
                 "geometries": "geojson",
                 "steps": "true",

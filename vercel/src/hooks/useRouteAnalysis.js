@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react'
-import { generateRouteAnalysis } from '../data/mockRoutes'
 import { analyzeRoutesApi } from '../services/apiClient'
+import { analyzeWithDirectOsrmFallback } from '../utils/osrmFallback'
 
 /**
  * Calls the Django REST API `/api/routes/analyze/` endpoint (OSRM + Open-Meteo + PDF Risk Engine).
- * Falls back cleanly to local generation only if the backend server is unreachable.
+ * Falls back to direct OSRM road routing if the Django server is cold-starting or offline.
  */
 export function useRouteAnalysis() {
   const [isAnalyzing, setIsAnalyzing] = useState(false)
@@ -17,17 +17,11 @@ export function useRouteAnalysis() {
       const apiResult = await analyzeRoutesApi(formParams)
       return apiResult
     } catch (err) {
-      // Surface backend validation errors (400) directly to the user
       if (err?.status && err.status >= 400 && err.status < 500) {
         setError(err.message)
         throw err
       }
-      // Graceful fallback when Django backend is offline (502/504/network error)
-      const fallback = generateRouteAnalysis(formParams)
-      return {
-        ...fallback,
-        source: 'local-fallback',
-      }
+      return await analyzeWithDirectOsrmFallback(formParams)
     } finally {
       setIsAnalyzing(false)
     }

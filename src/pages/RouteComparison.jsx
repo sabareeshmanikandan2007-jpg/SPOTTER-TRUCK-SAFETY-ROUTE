@@ -34,15 +34,24 @@ export default function RouteComparison() {
     setViewMode('driver-nav')
   }
 
-  const handleReanalyzeInNav = async ({ origin, destination }) => {
+  const handleReanalyzeInNav = async ({
+    origin,
+    originCoords,
+    destination,
+    departureDate,
+    departureTime,
+    loadWeight,
+    samplingInterval,
+  }) => {
     try {
       const updated = await analyzeRoutes({
         origin,
+        ...(originCoords ? { originCoords } : {}),
         destination,
-        departureDate: currentAnalysis.query.departureDate,
-        departureTime: currentAnalysis.query.departureTime,
-        loadWeight: currentAnalysis.query.loadWeight,
-        samplingInterval: currentAnalysis.query.samplingInterval,
+        departureDate: departureDate || currentAnalysis.query.departureDate,
+        departureTime: departureTime || currentAnalysis.query.departureTime,
+        loadWeight: loadWeight || currentAnalysis.query.loadWeight,
+        samplingInterval: samplingInterval || currentAnalysis.query.samplingInterval,
       })
       commitAnalysis(updated)
       showToast(`Updated corridor: ${updated.query.origin} → ${updated.query.destination}`)
@@ -92,11 +101,10 @@ export default function RouteComparison() {
             <button
               type="button"
               onClick={() => setViewMode('combined')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === 'combined'
-                  ? 'bg-[#102A43] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-[#102A43]'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${viewMode === 'combined'
+                ? 'bg-[#102A43] text-white shadow-xs'
+                : 'text-slate-600 hover:text-[#102A43]'
+                }`}
             >
               <Layers className="h-3.5 w-3.5" />
               Comparison & Weather
@@ -104,11 +112,10 @@ export default function RouteComparison() {
             <button
               type="button"
               onClick={() => setViewMode('driver-nav')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === 'driver-nav'
-                  ? 'bg-[#1D4ED8] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-[#102A43]'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${viewMode === 'driver-nav'
+                ? 'bg-[#1D4ED8] text-white shadow-xs'
+                : 'text-slate-600 hover:text-[#102A43]'
+                }`}
             >
               <Truck className="h-3.5 w-3.5" />
               Driver Navigation View

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
@@ -12,18 +12,32 @@ import RouteCard from '../components/routing/RouteCard'
 import RouteMap from '../components/routing/RouteMap'
 import CheckpointTable from '../components/routing/CheckpointTable'
 import { useSpotter } from '../hooks/useSpotter'
+import { useRouteSimulation } from '../hooks/useRouteSimulation'
+import { useLiveDriving } from '../hooks/useLiveDriving'
 import { formatWeight } from '../utils/riskUtils'
 
 export default function RouteResults() {
   const navigate = useNavigate()
   const { currentAnalysis, selectedRouteId, setSelectedRouteId, selectedRoute } = useSpotter()
   const [focusedCheckpoint, setFocusedCheckpoint] = useState(null)
+  const mapSectionRef = useRef(null)
+
+  const sim = useRouteSimulation(selectedRoute)
+  const driving = useLiveDriving(selectedRoute, currentAnalysis.query.originCoords)
 
   const recommended =
     currentAnalysis.routes.find((r) => r.id === currentAnalysis.recommendedRouteId) ||
     currentAnalysis.routes[1]
 
   const severeMilesTotal = recommended.severeMiles + (recommended.noTravelMiles || 0)
+
+  const handleStartDriving = (routeId) => {
+    setSelectedRouteId(routeId)
+    setFocusedCheckpoint(null)
+    sim.stopSimulation()
+    driving.startDriving()
+    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   return (
     <motion.div
@@ -127,15 +141,18 @@ export default function RouteResults() {
             route={route}
             isSelected={route.id === selectedRouteId}
             onSelect={(id) => {
+              sim.stopSimulation()
+              driving.stopDriving()
               setSelectedRouteId(id)
               setFocusedCheckpoint(null)
             }}
+            onStartDriving={handleStartDriving}
           />
         ))}
       </section>
 
       {/* C. Interactive Route Map */}
-      <section>
+      <section ref={mapSectionRef}>
         <RouteMap
           analysis={currentAnalysis}
           selectedRouteId={selectedRouteId}
@@ -144,6 +161,8 @@ export default function RouteResults() {
             setFocusedCheckpoint(null)
           }}
           focusedCheckpoint={focusedCheckpoint}
+          sim={sim}
+          driving={driving}
         />
       </section>
 

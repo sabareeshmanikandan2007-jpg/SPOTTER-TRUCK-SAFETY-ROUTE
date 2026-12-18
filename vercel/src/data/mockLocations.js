@@ -1,5 +1,78 @@
 export const FREIGHT_LOCATIONS = [
   {
+    id: 'cbe',
+    name: 'Coimbatore, TN',
+    hub: 'Coimbatore Industrial Freight Hub',
+    highway: 'NH 544 / NH 44',
+    lat: 11.0168,
+    lng: 76.9558,
+    region: 'South India',
+  },
+  {
+    id: 'blr',
+    name: 'Bengaluru, KA',
+    aliases: ['bangalore'],
+    hub: 'Bengaluru Logistics Park',
+    highway: 'NH 44 / NH 48 / NH 75',
+    lat: 12.9716,
+    lng: 77.5946,
+    region: 'South India',
+  },
+  {
+    id: 'maa',
+    name: 'Chennai, TN',
+    hub: 'Chennai Port & NH48 Terminal',
+    highway: 'NH 48 / NH 16',
+    lat: 13.0827,
+    lng: 80.2707,
+    region: 'South India',
+  },
+  {
+    id: 'hyd',
+    name: 'Hyderabad, TS',
+    hub: 'Hyderabad ICD Freight Hub',
+    highway: 'NH 44 / NH 65',
+    lat: 17.385,
+    lng: 78.4867,
+    region: 'South India',
+  },
+  {
+    id: 'bom',
+    name: 'Mumbai, MH',
+    hub: 'JNPT / Mumbai Freight Gateway',
+    highway: 'NH 48 / NH 66',
+    lat: 19.076,
+    lng: 72.8777,
+    region: 'West India',
+  },
+  {
+    id: 'pnq',
+    name: 'Pune, MH',
+    hub: 'Pune Chakan Freight Corridor',
+    highway: 'NH 48 / NH 65',
+    lat: 18.5204,
+    lng: 73.8567,
+    region: 'West India',
+  },
+  {
+    id: 'cok',
+    name: 'Kochi, KL',
+    hub: 'Vallarpadam Port Terminal',
+    highway: 'NH 544 / NH 66',
+    lat: 9.9312,
+    lng: 76.2673,
+    region: 'South India',
+  },
+  {
+    id: 'slm',
+    name: 'Salem, TN',
+    hub: 'Salem NH44 Junction',
+    highway: 'NH 44 / NH 544',
+    lat: 11.6643,
+    lng: 78.146,
+    region: 'South India',
+  },
+  {
     id: 'chi',
     name: 'Chicago, IL',
     hub: 'Midwest Intermodal Terminal',
@@ -166,12 +239,19 @@ export const FREIGHT_LOCATIONS = [
 export function findLocationByName(name) {
   if (!name) return null
   const normalized = name.trim().toLowerCase()
+  const cityOnly = normalized.split(',')[0].trim()
   return (
-    FREIGHT_LOCATIONS.find(
-      (loc) =>
+    FREIGHT_LOCATIONS.find((loc) => {
+      const locCity = loc.name.split(',')[0].toLowerCase()
+      const aliases = (loc.aliases || []).map((a) => a.toLowerCase())
+      return (
         loc.name.toLowerCase() === normalized ||
+        locCity === cityOnly ||
+        aliases.includes(cityOnly) ||
+        aliases.includes(normalized) ||
         loc.name.toLowerCase().includes(normalized) ||
         loc.hub.toLowerCase().includes(normalized)
-    ) || null
+      )
+    }) || null
   )
 }

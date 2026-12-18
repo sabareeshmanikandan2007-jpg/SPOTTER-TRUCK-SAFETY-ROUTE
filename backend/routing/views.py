@@ -89,8 +89,29 @@ class AnalyzeRoutesView(APIView):
 
         params = serializer.validated_data
         try:
-            origin_loc = geocode_location(params["origin"])
-            dest_loc = geocode_location(params["destination"])
+            if params.get("originCoords"):
+                o_lat, o_lng = params["originCoords"]
+                origin_loc = {
+                    "name": params["origin"].strip(),
+                    "hub": "Live GPS Location",
+                    "lat": round(float(o_lat), 5),
+                    "lng": round(float(o_lng), 5),
+                    "provider": "browser-gps",
+                }
+            else:
+                origin_loc = geocode_location(params["origin"])
+
+            if params.get("destinationCoords"):
+                d_lat, d_lng = params["destinationCoords"]
+                dest_loc = {
+                    "name": params["destination"].strip(),
+                    "hub": "Selected Destination",
+                    "lat": round(float(d_lat), 5),
+                    "lng": round(float(d_lng), 5),
+                    "provider": "browser-coords",
+                }
+            else:
+                dest_loc = geocode_location(params["destination"])
         except GeocodingError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 

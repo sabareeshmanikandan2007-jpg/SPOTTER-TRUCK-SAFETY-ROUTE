@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SpotterContext } from './spotterContextInstance'
 import {
   DEFAULT_ANALYSIS,
   TRIP_HISTORY_RECORDS,
-  generateRouteAnalysis,
 } from '../data/mockRoutes'
 import {
+  analyzeRoutesApi,
   checkApiHealth,
   fetchTripDetailApi,
   fetchTripsApi,
 } from '../services/apiClient'
+import { analyzeWithDirectOsrmFallback } from '../utils/osrmFallback'
 
 const INITIAL_NOTIFICATIONS = [
   {
@@ -56,6 +57,7 @@ export function SpotterProvider({ children }) {
   const [settings, setSettings] = useState(INITIAL_SETTINGS)
   const [toastMessage, setToastMessage] = useState(null)
   const [apiStatus, setApiStatus] = useState('checking') // 'connected' | 'offline' | 'checking'
+  const userCommittedRef = useRef(false)
 
   const showToast = (message) => {
     setToastMessage(message)
@@ -64,7 +66,7 @@ export function SpotterProvider({ children }) {
     }, 3200)
   }
 
-  // Hydrate health status and persisted Trip History from Django REST API
+  // Hydrate health status, persisted Trip History, and real OSRM initial corridor
   useEffect(() => {
     let active = true
     async function hydrateFromBackend() {
@@ -75,15 +77,42 @@ export function SpotterProvider({ children }) {
 
         const tripsData = await fetchTripsApi()
         if (!active) return
-        if (Array.isArray(tripsData?.trips) && tripsData.trips.length > 0) {
+        const backendTrips = Array.isArray(tripsData?.trips) ? tripsData.trips : []
+        if (backendTrips.length > 0) {
           setTripHistory((prev) => {
-            const backendIds = new Set(tripsData.trips.map((t) => t.id))
+            const backendIds = new Set(backendTrips.map((t) => t.id))
             const remainingMock = prev.filter((t) => !backendIds.has(t.id))
-            return [...tripsData.trips, ...remainingMock]
+            return [...backendTrips, ...remainingMock]
           })
         }
+
+        // Upgrade initial default analysis from curved placeholder to real OSRM highway corridor
+        if (!userCommittedRef.current) {
+          const latestWithPayload = backendTrips.find((t) => t.hasFullPayload)
+          if (latestWithPayload) {
+            const persisted = await fetchTripDetailApi(latestWithPayload.id)
+            if (active && !userCommittedRef.current && persisted?.routes) {
+              setCurrentAnalysis(persisted)
+              setSelectedRouteId(persisted.recommendedRouteId)
+              return
+            }
+          }
+          const liveDefault = await analyzeRoutesApi(DEFAULT_ANALYSIS.query)
+          if (active && !userCommittedRef.current && liveDefault?.routes) {
+            setCurrentAnalysis(liveDefault)
+            setSelectedRouteId(liveDefault.recommendedRouteId)
+          }
+        }
       } catch {
-        if (active) setApiStatus('offline')
+        if (!active) return
+        setApiStatus('offline')
+        if (!userCommittedRef.current) {
+          const osrmDirect = await analyzeWithDirectOsrmFallback(DEFAULT_ANALYSIS.query)
+          if (active && !userCommittedRef.current && osrmDirect?.routes) {
+            setCurrentAnalysis(osrmDirect)
+            setSelectedRouteId(osrmDirect.recommendedRouteId)
+          }
+        }
       }
     }
     hydrateFromBackend()
@@ -93,6 +122,7 @@ export function SpotterProvider({ children }) {
   }, [])
 
   const commitAnalysis = (analysis) => {
+    userCommittedRef.current = true
     setCurrentAnalysis(analysis)
     setSelectedRouteId(analysis.recommendedRouteId)
 
@@ -121,6 +151,7 @@ export function SpotterProvider({ children }) {
   }
 
   const loadTripAsAnalysis = async (tripRecord) => {
+    userCommittedRef.current = true
     if (tripRecord?.hasFullPayload && tripRecord?.id) {
       try {
         const persisted = await fetchTripDetailApi(tripRecord.id)
@@ -130,21 +161,34 @@ export function SpotterProvider({ children }) {
           return persisted
         }
       } catch {
-        // Fallback to local generator if persisted fetch fails
+        // Continue to API / OSRM lookup
       }
     }
 
-    const analysis = generateRouteAnalysis({
+    const params = {
       origin: tripRecord.origin,
       destination: tripRecord.destination,
-      departureDate: tripRecord.date || tripRecord.departureDate || '2026-12-16',
+      departureDate: tripRecord.date || tripRecord.departureDate || '2026-12-18',
       departureTime: tripRecord.departureTime || '08:30',
       loadWeight: tripRecord.loadWeight || 42000,
       samplingInterval: tripRecord.samplingInterval || 25,
-    })
-    setCurrentAnalysis(analysis)
-    setSelectedRouteId(tripRecord.selectedRouteId || analysis.recommendedRouteId)
-    return analysis
+    }
+
+    try {
+      const apiAnalysis = await analyzeRoutesApi(params)
+      if (apiAnalysis?.routes) {
+        setCurrentAnalysis(apiAnalysis)
+        setSelectedRouteId(tripRecord.selectedRouteId || apiAnalysis.recommendedRouteId)
+        return apiAnalysis
+      }
+    } catch {
+      // Fallback to direct OSRM road lookup
+    }
+
+    const osrmAnalysis = await analyzeWithDirectOsrmFallback(params)
+    setCurrentAnalysis(osrmAnalysis)
+    setSelectedRouteId(tripRecord.selectedRouteId || osrmAnalysis.recommendedRouteId)
+    return osrmAnalysis
   }
 
   const markAllNotificationsRead = () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import L from 'leaflet'
 import {
   CircleMarker,
@@ -10,8 +10,26 @@ import {
   ZoomControl,
   useMap,
 } from 'react-leaflet'
-import { LocateFixed } from 'lucide-react'
+import {
+  CloudSun,
+  LocateFixed,
+  Maximize2,
+  Minimize2,
+  Navigation,
+  Play,
+  Square,
+} from 'lucide-react'
 import { getRiskMeta } from '../../utils/riskUtils'
+import { interpolateAlongPolyline } from '../../utils/routeGeometry'
+import RiskBadge from '../common/RiskBadge'
+import {
+  SimulationHudOverlays,
+  SimulationMapLayer,
+} from './SimulationOverlays'
+import {
+  LiveDrivingHudOverlays,
+  LiveDrivingMapLayer,
+} from './LiveDrivingOverlays'
 
 function createPinIcon(label, bgColor) {
   return L.divIcon({
@@ -23,14 +41,31 @@ function createPinIcon(label, bgColor) {
   })
 }
 
-function MapViewportController({ originCoords, destinationCoords, focusedCheckpoint }) {
+function createRouteCalloutIcon(route, isSelected) {
+  const bg = isSelected ? '#0F172A' : '#FFFFFF'
+  const fg = isSelected ? '#FFFFFF' : '#1E293B'
+  const border = isSelected ? '#1E293B' : '#CBD5E1'
+  const sub = isSelected ? '#CBD5E1' : '#64748B'
+
+  return L.divIcon({
+    className: 'spotter-route-callout',
+    html: `<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:8px;background:${bg};color:${fg};border:1.5px solid ${border};box-shadow:0 4px 12px rgba(15,23,42,0.22);white-space:nowrap;font-family:Inter,sans-serif;cursor:pointer;">
+      <span style="font-size:11px;font-weight:700;line-height:1.1;">${route.durationFormatted}</span>
+      <span style="font-size:10px;font-weight:600;color:${sub};">${route.distanceMiles.toLocaleString()} mi</span>
+    </div>`,
+    iconSize: [122, 26],
+    iconAnchor: [61, 13],
+  })
+}
+
+function MapViewportController({ originCoords, destinationCoords, focusedCheckpoint, fitTick }) {
   const map = useMap()
 
   useEffect(() => {
     if (!originCoords || !destinationCoords) return
     const bounds = L.latLngBounds([originCoords, destinationCoords])
     map.fitBounds(bounds, { padding: [55, 55], maxZoom: 7 })
-  }, [map, originCoords, destinationCoords])
+  }, [map, originCoords, destinationCoords, fitTick])
 
   useEffect(() => {
     if (!focusedCheckpoint) return
@@ -66,9 +101,14 @@ export default function RouteMap({
   selectedRouteId,
   onSelectRoute,
   focusedCheckpoint,
+  sim,
+  driving,
 }) {
   const originIcon = useMemo(() => createPinIcon('O', '#102A43'), [])
   const destIcon = useMemo(() => createPinIcon('D', '#14B8A6'), [])
+  const [showWeatherCheckpoints, setShowWeatherCheckpoints] = useState(true)
+  const [isFullMap, setIsFullMap] = useState(false)
+  const [fitTick, setFitTick] = useState(0)
 
   const selectedRoute =
     analysis.routes.find((r) => r.id === selectedRouteId) || analysis.routes[1]
@@ -79,49 +119,104 @@ export default function RouteMap({
     return [(oLat + dLat) / 2, (oLng + dLng) / 2]
   }, [analysis.query.originCoords, analysis.query.destinationCoords])
 
+  const isOverlayMode = Boolean(sim?.isActive || driving?.isDriving)
+
+  const handleSelectRoute = (routeId) => {
+    sim?.stopSimulation()
+    driving?.stopDriving()
+    onSelectRoute(routeId)
+  }
+
+  const handleToggleSimulation = () => {
+    if (!sim) return
+    if (sim.isActive) {
+      sim.stopSimulation()
+      setFitTick((t) => t + 1)
+    } else {
+      driving?.stopDriving()
+      sim.startSimulation()
+    }
+  }
+
+  const handleStartDriving = () => {
+    if (!driving) return
+    sim?.stopSimulation()
+    driving.startDriving()
+  }
+
   return (
-    <div className="rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden">
-      {/* Map Header & Route Selector */}
-      <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-white">
+    <div
+      className={`rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden ${
+        isFullMap ? 'fixed inset-3 z-[900] flex flex-col shadow-2xl' : ''
+      }`}
+    >
+      {/* Map Header & Route Selector + Start Simulation */}
+      <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-white shrink-0">
         <div>
           <h3 className="text-sm font-bold text-[#102A43]">Interactive Weather Corridor Map</h3>
           <p className="text-[11px] text-slate-500">
-            Select a route line or click any checkpoint marker to inspect weather telemetry
+            Select a route, start live GPS driving, or run playback simulation
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {analysis.routes.map((route) => {
-            const active = route.id === selectedRoute.id
-            return (
-              <button
-                key={route.id}
-                type="button"
-                onClick={() => onSelectRoute(route.id)}
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[#102A43] text-white border-[#102A43] shadow-xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: route.color }}
-                />
-                {route.code}
-                {route.recommended && (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#14B8A6]/20 text-[#14B8A6]">
-                    Rec
-                  </span>
-                )}
-              </button>
-            )
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {analysis.routes.map((route) => {
+              const active = route.id === selectedRoute.id
+              return (
+                <button
+                  key={route.id}
+                  type="button"
+                  onClick={() => handleSelectRoute(route.id)}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[#102A43] text-white border-[#102A43] shadow-xs'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: route.color }}
+                  />
+                  {route.code}
+                  {route.recommended && (
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#14B8A6]/20 text-[#14B8A6]">
+                      Rec
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          {sim && (
+            <button
+              type="button"
+              onClick={handleToggleSimulation}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer ${
+                sim.isActive
+                  ? 'bg-red-600 hover:bg-red-700 text-white'
+                  : 'bg-[#102A43] hover:bg-[#163A5F] text-white'
+              }`}
+            >
+              {sim.isActive ? (
+                <>
+                  <Square className="h-3 w-3 fill-current" />
+                  Stop Simulation
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current text-[#14B8A6]" />
+                  Start Simulation
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Map Canvas */}
-      <div className="relative h-[430px] sm:h-[500px] w-full">
+      <div className={`relative w-full ${isFullMap ? 'flex-1' : 'h-[490px] sm:h-[560px]'}`}>
         <MapContainer
           center={center}
           zoom={5}
@@ -132,16 +227,19 @@ export default function RouteMap({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <ZoomControl position="bottomright" />
+          {!driving?.isDriving && <ZoomControl position="bottomright" />}
           <MapViewportController
             originCoords={analysis.query.originCoords}
             destinationCoords={analysis.query.destinationCoords}
             focusedCheckpoint={focusedCheckpoint}
+            fitTick={fitTick}
           />
-          <FitBoundsButton
-            originCoords={analysis.query.originCoords}
-            destinationCoords={analysis.query.destinationCoords}
-          />
+          {!isOverlayMode && (
+            <FitBoundsButton
+              originCoords={analysis.query.originCoords}
+              destinationCoords={analysis.query.destinationCoords}
+            />
+          )}
 
           {/* Non-selected routes rendered underneath */}
           {analysis.routes
@@ -157,7 +255,7 @@ export default function RouteMap({
                   dashArray: '7, 7',
                 }}
                 eventHandlers={{
-                  click: () => onSelectRoute(route.id),
+                  click: () => handleSelectRoute(route.id),
                 }}
               />
             ))}
@@ -174,11 +272,34 @@ export default function RouteMap({
           <Polyline
             positions={selectedRoute.polyline}
             pathOptions={{
-              color: selectedRoute.color,
-              weight: 5.5,
+              color: sim?.isActive
+                ? '#166534'
+                : driving?.isDriving
+                ? '#1D4ED8'
+                : selectedRoute.color,
+              weight: 6,
               opacity: 0.96,
             }}
           />
+
+          {/* Duration & distance callouts on routes when idle */}
+          {!isOverlayMode &&
+            analysis.routes.map((route) => {
+              const isSelected = route.id === selectedRoute.id
+              const progress =
+                route.id === 'route-a' ? 0.42 : route.id === 'route-b' ? 0.56 : 0.68
+              const pos = interpolateAlongPolyline(route.polyline, progress)
+              return (
+                <Marker
+                  key={`callout-${route.id}`}
+                  position={pos}
+                  icon={createRouteCalloutIcon(route, isSelected)}
+                  eventHandlers={{
+                    click: () => handleSelectRoute(route.id),
+                  }}
+                />
+              )
+            })}
 
           {/* Origin & Destination Markers */}
           <Marker position={analysis.query.originCoords} icon={originIcon}>
@@ -212,76 +333,152 @@ export default function RouteMap({
           </Marker>
 
           {/* Weather Checkpoints along selected route */}
-          {selectedRoute.checkpoints.map((cp) => {
-            const meta = getRiskMeta(cp.riskLevel)
-            const isFocused = focusedCheckpoint?.id === cp.id
-            return (
-              <CircleMarker
-                key={cp.id}
-                center={[cp.lat, cp.lng]}
-                radius={isFocused ? 10 : 7}
-                pathOptions={{
-                  color: '#FFFFFF',
-                  weight: isFocused ? 3 : 2,
-                  fillColor: meta.color,
-                  fillOpacity: 0.95,
-                }}
-              >
-                <Popup>
-                  <div className="p-3.5 space-y-2 text-xs">
-                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-                      <div>
-                        <p className="font-bold text-[#102A43] leading-snug">{cp.name}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {cp.distanceMiles} mi from origin • ETA {cp.arrivalTime}
-                        </p>
+          {showWeatherCheckpoints &&
+            selectedRoute.checkpoints.map((cp) => {
+              const meta = getRiskMeta(cp.riskLevel)
+              const isFocused = focusedCheckpoint?.id === cp.id
+              return (
+                <CircleMarker
+                  key={cp.id}
+                  center={[cp.lat, cp.lng]}
+                  radius={isFocused ? 10 : 7}
+                  pathOptions={{
+                    color: '#FFFFFF',
+                    weight: isFocused ? 3 : 2,
+                    fillColor: meta.color,
+                    fillOpacity: 0.95,
+                  }}
+                >
+                  <Popup>
+                    <div className="p-3.5 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                        <div>
+                          <p className="font-bold text-[#102A43] leading-snug">{cp.name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {cp.distanceMiles} mi from origin • ETA {cp.arrivalTime}
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-lg p-2">
-                      <div>
-                        <p className="text-[10px] text-slate-400">Wind</p>
-                        <p className="font-bold text-[#102A43]">{cp.windSpeed} mph</p>
+                      <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-lg p-2">
+                        <div>
+                          <p className="text-[10px] text-slate-400">Wind</p>
+                          <p className="font-bold text-[#102A43]">{cp.windSpeed} mph</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-slate-400">Rain</p>
+                          <p className="font-bold text-[#102A43]">{cp.rainfall} in/h</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-slate-400">Snow</p>
+                          <p className="font-bold text-[#102A43]">{cp.snowfall} in/h</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-[10px] text-slate-400">Rain</p>
-                        <p className="font-bold text-[#102A43]">{cp.rainfall} in/h</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-slate-400">Snow</p>
-                        <p className="font-bold text-[#102A43]">{cp.snowfall} in/h</p>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center justify-between pt-0.5">
-                      <span className="text-[11px] text-slate-500">Risk Classification</span>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[11px] font-bold text-white"
-                        style={{ backgroundColor: meta.color }}
-                      >
-                        {meta.label}
-                      </span>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <span className="text-[11px] text-slate-500">Risk Classification</span>
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[11px] font-bold text-white"
+                          style={{ backgroundColor: meta.color }}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                </Popup>
-              </CircleMarker>
-            )
-          })}
+                  </Popup>
+                </CircleMarker>
+              )
+            })}
+
+          {/* Mode A: Live Driving GPS Dot & Hazards (NO simulation) */}
+          {driving && <LiveDrivingMapLayer driving={driving} />}
+
+          {/* Mode B: Animated Simulation Truck Marker */}
+          {sim && <SimulationMapLayer sim={sim} />}
         </MapContainer>
 
-        {/* Floating Risk Legend */}
-        <div className="hidden sm:flex items-center gap-3 absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3.5 py-2 shadow-sm text-[11px]">
-          <span className="font-semibold text-[#102A43]">Checkpoint Risk:</span>
-          {['Low', 'Moderate', 'High', 'Severe', 'No Travel'].map((lvl) => {
-            const m = getRiskMeta(lvl)
-            return (
-              <span key={lvl} className="inline-flex items-center gap-1 text-slate-600 font-medium">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
-                {lvl}
-              </span>
-            )
-          })}
-        </div>
+        {/* Idle Top Floating Route Pill */}
+        {!isOverlayMode && (
+          <div className="hidden md:flex absolute top-3 left-1/2 -translate-x-1/2 z-[400] items-center gap-2.5 rounded-full bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg px-4 py-1.5 text-xs">
+            <span className="font-bold text-[#102A43] whitespace-nowrap">
+              {analysis.query.origin.split(',')[0]} → {analysis.query.destination.split(',')[0]}
+            </span>
+            <span className="text-slate-500 font-medium tabular-nums whitespace-nowrap">
+              {selectedRoute.durationFormatted} • {selectedRoute.distanceMiles.toLocaleString()} mi
+            </span>
+            <RiskBadge level={selectedRoute.riskLevel} />
+            {driving && (
+              <button
+                type="button"
+                onClick={handleStartDriving}
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                <Navigation className="h-3 w-3" />
+                Start Driving
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowWeatherCheckpoints((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                showWeatherCheckpoints
+                  ? 'bg-slate-100 border-slate-300 text-[#102A43]'
+                  : 'bg-white border-slate-200 text-slate-500'
+              }`}
+            >
+              <CloudSun className="h-3 w-3 text-[#14B8A6]" />
+              Weather
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullMap((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-[#102A43] cursor-pointer"
+            >
+              {isFullMap ? (
+                <>
+                  <Minimize2 className="h-3 w-3" /> Exit Full
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3 w-3" /> Full Map
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
+        {/* Live Driving Navigation HUD (Image 2 style, no simulation) */}
+        {driving && (
+          <LiveDrivingHudOverlays
+            driving={driving}
+            activeRoute={selectedRoute}
+            onFitCorridor={() => setFitTick((t) => t + 1)}
+            onToggleRoutesOverview={() => {
+              driving.stopDriving()
+              setFitTick((t) => t + 1)
+            }}
+            onSwitchToSimulation={handleToggleSimulation}
+          />
+        )}
+
+        {/* Simulation Playback HUD (Image 3 style) */}
+        {sim && <SimulationHudOverlays sim={sim} activeRoute={selectedRoute} />}
+
+        {/* Floating Risk Legend when idle */}
+        {!isOverlayMode && (
+          <div className="hidden sm:flex items-center gap-3 absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3.5 py-2 shadow-sm text-[11px]">
+            <span className="font-semibold text-[#102A43]">Checkpoint Risk:</span>
+            {['Low', 'Moderate', 'High', 'Severe', 'No Travel'].map((lvl) => {
+              const m = getRiskMeta(lvl)
+              return (
+                <span key={lvl} className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
+                  {lvl}
+                </span>
+              )
+            })}
+          </div>
+        )}
       </div>
     </div>
   )
