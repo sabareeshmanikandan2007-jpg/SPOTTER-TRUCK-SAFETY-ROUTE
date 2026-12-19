@@ -14,6 +14,7 @@ import {
 import { Layers, Play, Square } from 'lucide-react'
 import { getRiskMeta } from '../../utils/riskUtils'
 import { useRouteSimulation } from '../../hooks/useRouteSimulation'
+import { getRadarTileUrl } from '../../services/apiClient'
 import {
   SimulationHudOverlays,
   SimulationMapLayer,
@@ -47,6 +48,7 @@ export default function WeatherHeatmap({
   const originIcon = useMemo(() => createTerminalPin('O', '#102A43'), [])
   const destIcon = useMemo(() => createTerminalPin('D', '#14B8A6'), [])
   const [showHeatOverlay, setShowHeatOverlay] = useState(true)
+  const [radarLayer, setRadarLayer] = useState('none')
 
   const activeRoute =
     analysis.routes.find((r) => r.id === selectedRouteId) ||
@@ -128,6 +130,18 @@ export default function WeatherHeatmap({
             )}
           </button>
 
+          <select
+            value={radarLayer}
+            onChange={(e) => setRadarLayer(e.target.value)}
+            aria-label="OpenWeatherMap Radar Layer"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#102A43] outline-none focus:border-[#14B8A6] cursor-pointer"
+          >
+            <option value="none">Radar: Off</option>
+            <option value="precipitation_new">Rain Radar</option>
+            <option value="wind_new">Wind Radar</option>
+            <option value="clouds_new">Cloud Radar</option>
+          </select>
+
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             {['Low', 'Moderate', 'High', 'Severe', 'No Travel'].map((lvl) => {
               const meta = getRiskMeta(lvl)
@@ -148,6 +162,13 @@ export default function WeatherHeatmap({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          {radarLayer !== 'none' && (
+            <TileLayer
+              url={getRadarTileUrl(radarLayer)}
+              opacity={0.68}
+              zIndex={350}
+            />
+          )}
           <ZoomControl position="bottomright" />
           <FitCorridorBounds
             originCoords={analysis.query.originCoords}

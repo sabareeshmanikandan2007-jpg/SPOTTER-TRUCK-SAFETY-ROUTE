@@ -56,3 +56,16 @@ export function fetchTripsApi() {
 export function fetchTripDetailApi(tripCode) {
   return requestJson(`/trips/${encodeURIComponent(tripCode)}/`)
 }
+
+export function fetchWeatherOverviewApi({ lat, lng, label }) {
+  const params = new URLSearchParams({
+    lat: String(lat ?? 11.0168),
+    lng: String(lng ?? 76.9558),
+    label: label || 'Corridor Hub',
+  })
+  return requestJson(`/weather/overview/?${params.toString()}`)
+}
+
+export function getRadarTileUrl(layer) {
+  return `${API_BASE}/weather/radar/${layer}/{z}/{x}/{y}.png`
+}

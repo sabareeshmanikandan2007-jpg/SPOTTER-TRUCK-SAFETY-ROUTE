@@ -1,5 +1,9 @@
 from datetime import datetime, timezone
+import base64
 import random
+from django.conf import settings
+from django.http import HttpResponse
+import requests
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,9 +17,17 @@ from .services.risk_engine import (
 )
 from .services.router import fetch_three_road_routes
 from .services.weather import (
+    OPENWEATHER_TILE_URL,
     enrich_checkpoints_with_weather,
+    get_dashboard_weather_overview,
     sample_route_checkpoints,
 )
+
+# 1x1 transparent PNG returned if radar tile upstream is inactive/401
+TRANSPARENT_PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+)
+ALLOWED_RADAR_LAYERS = {"precipitation_new", "wind_new", "clouds_new", "temp_new"}
 
 ROUTE_VISUAL_META = [
     {"id": "route-a", "code": "Route A", "roleLabel": "Fastest Option", "color": "#2563EB"},
@@ -280,3 +292,37 @@ class TripDetailView(APIView):
         if not trip:
             return Response({"detail": "Trip not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(trip.analysis_payload)
+
+
+class WeatherOverviewView(APIView):
+    def get(self, request):
+        try:
+            lat = float(request.query_params.get("lat", 11.0168))
+            lng = float(request.query_params.get("lng", 76.9558))
+        except ValueError:
+            lat, lng = 11.0168, 76.9558
+        label = request.query_params.get("label", "Coimbatore Corridor")
+        data = get_dashboard_weather_overview(lat=lat, lng=lng, label=label)
+        return Response(data)
+
+
+class WeatherRadarTileView(APIView):
+    def get(self, request, layer: str, z: int, x: int, y: int):
+        api_key = getattr(settings, "OPENWEATHER_API_KEY", "")
+        if layer not in ALLOWED_RADAR_LAYERS or not api_key:
+            return HttpResponse(TRANSPARENT_PNG_BYTES, content_type="image/png")
+
+        try:
+            resp = requests.get(
+                OPENWEATHER_TILE_URL.format(layer=layer, z=z, x=x, y=y),
+                params={"appid": api_key},
+                timeout=6,
+            )
+            if resp.ok:
+                return HttpResponse(
+                    resp.content,
+                    content_type=resp.headers.get("Content-Type", "image/png"),
+                )
+        except requests.RequestException:
+            pass
+        return HttpResponse(TRANSPARENT_PNG_BYTES, content_type="image/png")

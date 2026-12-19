@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { getRiskMeta } from '../../utils/riskUtils'
 import { interpolateAlongPolyline } from '../../utils/routeGeometry'
+import { getRadarTileUrl } from '../../services/apiClient'
 import RiskBadge from '../common/RiskBadge'
 import {
   SimulationHudOverlays,
@@ -107,6 +108,7 @@ export default function RouteMap({
   const originIcon = useMemo(() => createPinIcon('O', '#102A43'), [])
   const destIcon = useMemo(() => createPinIcon('D', '#14B8A6'), [])
   const [showWeatherCheckpoints, setShowWeatherCheckpoints] = useState(true)
+  const [radarLayer, setRadarLayer] = useState('none') // 'none' | 'precipitation_new' | 'wind_new' | 'clouds_new'
   const [isFullMap, setIsFullMap] = useState(false)
   const [fitTick, setFitTick] = useState(0)
 
@@ -191,11 +193,10 @@ export default function RouteMap({
             <button
               type="button"
               onClick={handleToggleSimulation}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer ${
-                sim.isActive
-                  ? 'bg-red-600 hover:bg-red-700 text-white'
-                  : 'bg-[#102A43] hover:bg-[#163A5F] text-white'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer ${sim.isActive
+                ? 'bg-red-600 hover:bg-red-700 text-white'
+                : 'bg-[#102A43] hover:bg-[#163A5F] text-white'
+                }`}
             >
               {sim.isActive ? (
                 <>
@@ -210,6 +211,18 @@ export default function RouteMap({
               )}
             </button>
           )}
+
+          <select
+            value={radarLayer}
+            onChange={(e) => setRadarLayer(e.target.value)}
+            aria-label="OpenWeatherMap Radar Layer"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-[#102A43] outline-none focus:border-[#14B8A6] cursor-pointer"
+          >
+            <option value="none">Radar: Off</option>
+            <option value="precipitation_new">Rain Radar</option>
+            <option value="wind_new">Wind Radar</option>
+            <option value="clouds_new">Cloud Radar</option>
+          </select>
         </div>
       </div>
 
@@ -225,6 +238,13 @@ export default function RouteMap({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          {radarLayer !== 'none' && (
+            <TileLayer
+              url={getRadarTileUrl(radarLayer)}
+              opacity={0.68}
+              zIndex={350}
+            />
+          )}
           {!driving?.isDriving && <ZoomControl position="bottomright" />}
           <MapViewportController
             originCoords={analysis.query.originCoords}
@@ -273,8 +293,8 @@ export default function RouteMap({
               color: sim?.isActive
                 ? '#166534'
                 : driving?.isDriving
-                ? '#1D4ED8'
-                : selectedRoute.color,
+                  ? '#1D4ED8'
+                  : selectedRoute.color,
               weight: 6,
               opacity: 0.96,
             }}

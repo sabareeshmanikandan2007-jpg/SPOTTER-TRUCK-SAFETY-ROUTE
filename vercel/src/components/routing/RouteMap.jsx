@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { getRiskMeta } from '../../utils/riskUtils'
 import { interpolateAlongPolyline } from '../../utils/routeGeometry'
+import { getRadarTileUrl } from '../../services/apiClient'
 import RiskBadge from '../common/RiskBadge'
 import {
   SimulationHudOverlays,
@@ -107,6 +108,7 @@ export default function RouteMap({
   const originIcon = useMemo(() => createPinIcon('O', '#102A43'), [])
   const destIcon = useMemo(() => createPinIcon('D', '#14B8A6'), [])
   const [showWeatherCheckpoints, setShowWeatherCheckpoints] = useState(true)
+  const [radarLayer, setRadarLayer] = useState('none') // 'none' | 'precipitation_new' | 'wind_new' | 'clouds_new'
   const [isFullMap, setIsFullMap] = useState(false)
   const [fitTick, setFitTick] = useState(0)
 
@@ -146,9 +148,8 @@ export default function RouteMap({
 
   return (
     <div
-      className={`rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden ${
-        isFullMap ? 'fixed inset-3 z-[900] flex flex-col shadow-2xl' : ''
-      }`}
+      className={`rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden ${isFullMap ? 'fixed inset-3 z-[900] flex flex-col shadow-2xl' : ''
+        }`}
     >
       {/* Map Header & Route Selector + Start Simulation */}
       <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-white shrink-0">
@@ -168,11 +169,10 @@ export default function RouteMap({
                   key={route.id}
                   type="button"
                   onClick={() => handleSelectRoute(route.id)}
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                    active
-                      ? 'bg-[#102A43] text-white border-[#102A43] shadow-xs'
-                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                  }`}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${active
+                    ? 'bg-[#102A43] text-white border-[#102A43] shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                    }`}
                 >
                   <span
                     className="h-2.5 w-2.5 rounded-full"
@@ -212,6 +212,18 @@ export default function RouteMap({
               )}
             </button>
           )}
+
+          <select
+            value={radarLayer}
+            onChange={(e) => setRadarLayer(e.target.value)}
+            aria-label="OpenWeatherMap Radar Layer"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-[#102A43] outline-none focus:border-[#14B8A6] cursor-pointer"
+          >
+            <option value="none">Radar: Off</option>
+            <option value="precipitation_new">Rain Radar</option>
+            <option value="wind_new">Wind Radar</option>
+            <option value="clouds_new">Cloud Radar</option>
+          </select>
         </div>
       </div>
 
@@ -227,6 +239,13 @@ export default function RouteMap({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          {radarLayer !== 'none' && (
+            <TileLayer
+              url={getRadarTileUrl(radarLayer)}
+              opacity={0.68}
+              zIndex={350}
+            />
+          )}
           {!driving?.isDriving && <ZoomControl position="bottomright" />}
           <MapViewportController
             originCoords={analysis.query.originCoords}
@@ -420,11 +439,10 @@ export default function RouteMap({
             <button
               type="button"
               onClick={() => setShowWeatherCheckpoints((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                showWeatherCheckpoints
-                  ? 'bg-slate-100 border-slate-300 text-[#102A43]'
-                  : 'bg-white border-slate-200 text-slate-500'
-              }`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${showWeatherCheckpoints
+                ? 'bg-slate-100 border-slate-300 text-[#102A43]'
+                : 'bg-white border-slate-200 text-slate-500'
+                }`}
             >
               <CloudSun className="h-3 w-3 text-[#14B8A6]" />
               Weather

@@ -1,15 +1,44 @@
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowRight, Compass, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Compass, Radio, ShieldCheck } from 'lucide-react'
 import StatCard from '../components/dashboard/StatCard'
 import WeatherCard from '../components/dashboard/WeatherCard'
 import RecentRoutes from '../components/dashboard/RecentRoutes'
 import RiskDistributionChart from '../components/charts/RiskDistributionChart'
 import { DASHBOARD_KPIS, RECENT_ROUTE_ACTIVITY } from '../data/mockRoutes'
 import { DASHBOARD_WEATHER_METRICS, RISK_DISTRIBUTION_DATA } from '../data/mockWeather'
+import { fetchWeatherOverviewApi } from '../services/apiClient'
+import { useSpotter } from '../hooks/useSpotter'
 
 export default function Dashboard() {
   const navigate = useNavigate()
+  const { currentAnalysis } = useSpotter()
+  const [weatherMetrics, setWeatherMetrics] = useState(DASHBOARD_WEATHER_METRICS)
+  const [weatherSource, setWeatherSource] = useState({ location: 'Freight Corridor', provider: 'mock' })
+
+  useEffect(() => {
+    let active = true
+    const [lat, lng] = currentAnalysis?.query?.originCoords || [11.0168, 76.9558]
+    const label = currentAnalysis?.query?.origin || 'Coimbatore, TN'
+
+    fetchWeatherOverviewApi({ lat, lng, label })
+      .then((res) => {
+        if (!active || !Array.isArray(res?.metrics)) return
+        setWeatherMetrics(res.metrics)
+        setWeatherSource({
+          location: res.location || label,
+          provider: res.provider || 'live',
+        })
+      })
+      .catch(() => {
+        // Retain default metrics if backend is unreachable
+      })
+
+    return () => {
+      active = false
+    }
+  }, [currentAnalysis?.query?.originCoords, currentAnalysis?.query?.origin])
 
   return (
     <motion.div
@@ -63,22 +92,34 @@ export default function Dashboard() {
       {/* Weather Overview + Risk Distribution Chart */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
         <div className="xl:col-span-5 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold text-[#102A43]">Weather Overview</h2>
-              <p className="text-xs text-slate-500">Live telemetry across primary freight corridors</p>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-[#102A43]">Weather Overview</h2>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-[10px] font-semibold text-[#0D9488]">
+                  <Radio className="h-2.5 w-2.5" />
+                  {weatherSource.provider === 'openweathermap-live'
+                    ? 'OpenWeather Live'
+                    : weatherSource.provider === 'open-meteo-live'
+                    ? 'Live Telemetry'
+                    : 'Corridor Snapshot'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Live telemetry near {weatherSource.location}
+              </p>
             </div>
             <button
               type="button"
               onClick={() => navigate('/weather-intelligence')}
-              className="text-xs font-semibold text-[#14B8A6] hover:text-[#0D9488] cursor-pointer"
+              className="text-xs font-semibold text-[#14B8A6] hover:text-[#0D9488] cursor-pointer shrink-0"
             >
               Open Heatmap →
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
-            {DASHBOARD_WEATHER_METRICS.map((metric) => (
+            {weatherMetrics.map((metric) => (
               <WeatherCard key={metric.id} metric={metric} />
             ))}
           </div>
